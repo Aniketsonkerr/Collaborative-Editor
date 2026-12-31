@@ -1,15 +1,49 @@
 import { useEffect, useRef, useState } from "react";
+import Editor from "@monaco-editor/react";
 import { io } from "socket.io-client";
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || "http://localhost:3001";
 const roomId = new URLSearchParams(window.location.search).get("doc") || "demo";
 
-function App() {
-  const [text, setText] = useState("");
-  const [connected, setConnected] = useState(false);
-  const socketRef = useRef(null);
+// Replace only the part that changed, so the local cursor doesn't jump.
+function applyRemoteText(model, next) {
+  const current = model.getValue();
+  let start = 0;
+  while (start < current.length && current[start] === next[start]) start++;
+  let end = 0;
+  while (
+    end < current.length - start &&
+    end < next.length - start &&
+    current[current.length - 1 - end] === next[next.length - 1 - end]
+  )
+    end++;
 
-  useEffect(() => {
+  const from = model.getPositionAt(start);
+  const to = model.getPositionAt(current.length - end);
+  model.applyEdits([
+    {
+      range: {
+        startLineNumber: from.lineNumber,
+        startColumn: from.column,
+        endLineNumber: to.lineNumber,
+        endColumn: to.column,
+      },
+      text: next.slice(start, next.length - end),
+    },
+  ]);
+}
+
+function App() {
+  const [connected, setConnected] = useState(false);
+  const [language, setLanguage] = useState("javascript");
+  const socketRef = useRef(null);
+  const isRemote = useRef(false);
+
+  useEffect(() => () => socketRef.current?.disconnect(), []);
+
+  function handleMount(editor) {
+    const model = editor.getModel();
+    model.setEOL(0); // use \n on every operating system
     const socket = io(SERVER_URL);
     socketRef.current = socket;
 
@@ -18,26 +52,35 @@ function App() {
       socket.emit("join", roomId);
     });
     socket.on("disconnect", () => setConnected(false));
-    socket.on("document", setText);
+    socket.on("document", (text) => {
+      isRemote.current = true;
+      applyRemoteText(model, text);
+      isRemote.current = false;
+    });
+  }
 
-    return () => socket.disconnect();
-  }, []);
-
-  function handleChange(event) {
-    setText(event.target.value);
-    socketRef.current.emit("change", event.target.value);
+  function handleChange(value) {
+    if (!isRemote.current) socketRef.current?.emit("change", value);
   }
 
   return (
-    <main style={{ padding: 24 }}>
+    <main style={{ padding: 24, textAlign: "left" }}>
       <h2>Document: {roomId}</h2>
       <p>{connected ? "Connected" : "Connecting..."}</p>
-      <textarea
-        value={text}
+      <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+        <option value="javascript">JavaScript</option>
+        <option value="python">Python</option>
+        <option value="cpp">C++</option>
+        <option value="java">Java</option>
+        <option value="plaintext">Plain text</option>
+      </select>
+      <Editor
+        height="70vh"
+        theme="vs-dark"
+        language={language}
+        onMount={handleMount}
         onChange={handleChange}
-        disabled={!connected}
-        rows={20}
-        style={{ width: "100%", fontFamily: "monospace" }}
+        options={{ readOnly: !connected, minimap: { enabled: false } }}
       />
     </main>
   );

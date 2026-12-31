@@ -38,6 +38,12 @@ io.on("connection", (socket) => {
     socket.to(roomId).emit("document", text);
   });
 
+  socket.on("cursor", (position) => {
+    const { roomId, name } = socket.data;
+    if (!roomId) return;
+    socket.to(roomId).emit("cursor", { id: socket.id, name, position });
+  });
+
   socket.on("disconnect", () => {
     if (socket.data.roomId) sendUsers(socket.data.roomId);
   });

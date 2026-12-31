@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Editor from "@monaco-editor/react";
 import { io } from "socket.io-client";
+import "./cursors.css";
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || "http://localhost:3001";
 const params = new URLSearchParams(window.location.search);
@@ -50,6 +51,12 @@ function App() {
     model.setEOL(0); // use \n on every operating system
     const socket = io(SERVER_URL);
     socketRef.current = socket;
+    const cursors = new Map(); // user id -> that user's cursor on screen
+
+    // Sent after any text change from the same keystroke.
+    const sendCursor = () =>
+      setTimeout(() => socket.emit("cursor", editor.getPosition()), 0);
+    editor.onDidChangeCursorPosition(sendCursor);
 
     socket.on("connect", () => {
       setConnected(true);
@@ -59,7 +66,36 @@ function App() {
       setConnected(false);
       setUsers([]);
     });
-    socket.on("users", setUsers);
+    socket.on("users", (list) => {
+      setUsers(list);
+      for (const [id, cursor] of cursors) {
+        if (!list.some((u) => u.id === id)) {
+          cursor.clear();
+          cursors.delete(id);
+        }
+      }
+      sendCursor(); // so newcomers can see where we are
+    });
+    socket.on("cursor", ({ id, name, position }) => {
+      if (!cursors.has(id))
+        cursors.set(id, editor.createDecorationsCollection());
+      const { lineNumber, column } = position;
+      cursors.get(id).set([
+        {
+          range: {
+            startLineNumber: lineNumber,
+            startColumn: column,
+            endLineNumber: lineNumber,
+            endColumn: column,
+          },
+          options: {
+            beforeContentClassName: "remote-cursor",
+            hoverMessage: { value: name.replace(/[^\w -]/g, "") },
+            stickiness: 1,
+          },
+        },
+      ]);
+    });
     socket.on("document", (text) => {
       isRemote.current = true;
       applyRemoteText(model, text);

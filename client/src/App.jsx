@@ -3,7 +3,10 @@ import Editor from "@monaco-editor/react";
 import { io } from "socket.io-client";
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || "http://localhost:3001";
-const roomId = new URLSearchParams(window.location.search).get("doc") || "demo";
+const params = new URLSearchParams(window.location.search);
+const roomId = params.get("doc") || "demo";
+const userName =
+  params.get("name") || `Guest-${Math.floor(1000 + Math.random() * 9000)}`;
 
 // Replace only the part that changed, so the local cursor doesn't jump.
 function applyRemoteText(model, next) {
@@ -35,6 +38,7 @@ function applyRemoteText(model, next) {
 
 function App() {
   const [connected, setConnected] = useState(false);
+  const [users, setUsers] = useState([]);
   const [language, setLanguage] = useState("javascript");
   const socketRef = useRef(null);
   const isRemote = useRef(false);
@@ -49,9 +53,13 @@ function App() {
 
     socket.on("connect", () => {
       setConnected(true);
-      socket.emit("join", roomId);
+      socket.emit("join", roomId, userName);
     });
-    socket.on("disconnect", () => setConnected(false));
+    socket.on("disconnect", () => {
+      setConnected(false);
+      setUsers([]);
+    });
+    socket.on("users", setUsers);
     socket.on("document", (text) => {
       isRemote.current = true;
       applyRemoteText(model, text);
@@ -67,6 +75,9 @@ function App() {
     <main style={{ padding: 24, textAlign: "left" }}>
       <h2>Document: {roomId}</h2>
       <p>{connected ? "Connected" : "Connecting..."}</p>
+      <p>
+        Online ({users.length}): {users.map((u) => u.name).join(", ")}
+      </p>
       <select value={language} onChange={(e) => setLanguage(e.target.value)}>
         <option value="javascript">JavaScript</option>
         <option value="python">Python</option>

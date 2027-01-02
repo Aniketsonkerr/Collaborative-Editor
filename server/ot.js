@@ -15,7 +15,8 @@ function transform(a, b, aFirst) {
 
   if (b.type === "insert") {
     const stays =
-      a.pos < b.pos || (a.pos === b.pos && a.type === "insert" && aFirst);
+      a.pos < b.pos ||
+      (a.pos === b.pos && a.type === "insert" && aFirst);
     return stays ? a : { ...a, pos: a.pos + 1 };
   }
 
@@ -24,4 +25,19 @@ function transform(a, b, aFirst) {
   return a.pos <= b.pos ? a : { ...a, pos: a.pos - 1 };
 }
 
-module.exports = { apply, transform };
+// Transform two lists of operations made on the same text, so each can be
+// applied after the other. `theirs` wins ties: the server got it first.
+function transformBoth(mine, theirs) {
+  const a = [...mine];
+  const b = theirs.map((op) => {
+    for (let i = 0; i < a.length; i++) {
+      const next = transform(a[i], op, false);
+      op = transform(op, a[i], true);
+      a[i] = next;
+    }
+    return op;
+  });
+  return [a, b];
+}
+
+module.exports = { apply, transform, transformBoth };
